@@ -1,0 +1,87 @@
+AST: [('fn', 'add', ['a', 'b'], [('return', ('binop', '+', ('var', 'a'), ('var', 'b')))]), ('fn', 'mul', ['a', 'b'], [('return', ('binop', '*', ('var', 'a'), ('var', 'b')))]), ('let', 'result', ('call', 'add', [('num', 20), ('num', 22)])), ('print', ('var', 'result')), ('print', ('call', 'mul', [('call', 'add', [('num', 2), ('num', 3)]), ('num', 4)]))]
+
+============================================================
+BACKEND 1: transpiled to C, compiled with gcc -> native ELF
+============================================================
+#include <stdio.h>
+
+long add(long a, long b);
+long mul(long a, long b);
+
+long add(long a, long b) {
+    return (a + b);
+}
+
+long mul(long a, long b) {
+    return (a * b);
+}
+
+int main(void) {
+    long result = add(20, 22);
+    printf("%lld\n", (long long)(result));
+    printf("%lld\n", (long long)(mul(add(2, 3), 4)));
+    return 0;
+}
+
+--- output of the native binary ---
+42
+20
+--- what the binary actually is ---
+/home/user/toy-compiler/toy_native: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, BuildID[sha1]=58acfb0cf8a6d2444ca48b7ad77c34ce284972ca, for GNU/Linux 3.2.0, not stripped
+
+============================================================
+BACKEND 2: LLVM IR (this is what Rust/Swift/Zig generate)
+============================================================
+; ModuleID = "toy"
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = ""
+
+declare i32 @"printf"(i8* %".1", ...)
+
+@"fmt" = private constant [6 x i8] c"%lld\0a\00"
+define i64 @"add"(i64 %".1", i64 %".2")
+{
+entry:
+  %"a" = alloca i64
+  store i64 %".1", i64* %"a"
+  %"b" = alloca i64
+  store i64 %".2", i64* %"b"
+  %".6" = load i64, i64* %"a"
+  %".7" = load i64, i64* %"b"
+  %".8" = add i64 %".6", %".7"
+  ret i64 %".8"
+}
+
+define i64 @"mul"(i64 %".1", i64 %".2")
+{
+entry:
+  %"a" = alloca i64
+  store i64 %".1", i64* %"a"
+  %"b" = alloca i64
+  store i64 %".2", i64* %"b"
+  %".6" = load i64, i64* %"a"
+  %".7" = load i64, i64* %"b"
+  %".8" = mul i64 %".6", %".7"
+  ret i64 %".8"
+}
+
+define i64 @"main"()
+{
+entry:
+  %".2" = call i64 @"add"(i64 20, i64 22)
+  %"result" = alloca i64
+  store i64 %".2", i64* %"result"
+  %".4" = load i64, i64* %"result"
+  %".5" = bitcast [6 x i8]* @"fmt" to i8*
+  %".6" = call i32 (i8*, ...) @"printf"(i8* %".5", i64 %".4")
+  %".7" = call i64 @"add"(i64 2, i64 3)
+  %".8" = call i64 @"mul"(i64 %".7", i64 4)
+  %".9" = bitcast [6 x i8]* @"fmt" to i8*
+  %".10" = call i32 (i8*, ...) @"printf"(i8* %".9", i64 %".8")
+  ret i64 0
+}
+
+--- running JIT-compiled main() (native machine code) ---
+direct call add(19, 23) = 42
+42
+20
